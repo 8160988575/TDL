@@ -295,7 +295,7 @@ body{
 </a>
 
 
-<a class="card blue" href="master_data2.php">
+<a class="card green" href="master_data2.php">
     <div class="card-icon">⌕</div>
     <div class="card-content">
         <span class="card-number">11. Master Data</span>
@@ -306,7 +306,7 @@ body{
 </a>
 
 
-<a class="card blue" href="daily_priority_lands.php">
+<a class="card navy" href="daily_priority_lands.php">
     <div class="card-icon">⌕</div>
     <div class="card-content">
         <span class="card-number">12. Daily Priority Lands</span>

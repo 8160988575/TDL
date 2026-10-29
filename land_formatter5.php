@@ -325,7 +325,7 @@ document.getElementById('downloadImageBtn').addEventListener('click', async () =
     const canvas = await html2canvas(target, {scale: 3, backgroundColor:'#ffffff', useCORS:true, allowTaint:false, logging:false});
     const link = document.createElement('a');
     const slug = (locForFilename || 'land-opportunity').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-    link.download = 'the-divine-lands-' + (slug || 'land-opportunity') + '.png';
+    link.download =(slug || 'land-opportunity') + '.png';
     link.href = canvas.toDataURL('image/png');
     link.click();
     statusEl.textContent = 'PNG downloaded. Send it with the WhatsApp message below for the clickable map link.';

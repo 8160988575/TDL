@@ -102,6 +102,10 @@ foreach ($schema as $sql) { if (!mysqli_query($con, $sql)) { http_response_code(
 $dailyProgressColumn = mysqli_query($con, "SHOW COLUMNS FROM daily_task_logs LIKE 'progress'");
 if ($dailyProgressColumn && mysqli_num_rows($dailyProgressColumn) === 0) { mysqli_query($con, "ALTER TABLE daily_task_logs ADD COLUMN progress TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER status"); }
 if ($dailyProgressColumn) mysqli_free_result($dailyProgressColumn);
+// Add persistent drag order for existing installations without deleting daily history.
+$dailySortColumn = mysqli_query($con, "SHOW COLUMNS FROM daily_task_logs LIKE 'sort_order'");
+if ($dailySortColumn && mysqli_num_rows($dailySortColumn) === 0) { mysqli_query($con, "ALTER TABLE daily_task_logs ADD COLUMN sort_order INT NOT NULL DEFAULT 0 AFTER progress"); }
+if ($dailySortColumn) mysqli_free_result($dailySortColumn);
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -212,6 +216,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = taskStmt($con, 'DELETE FROM daily_task_templates WHERE id=?', 'i', [$id]); mysqli_stmt_close($stmt);
             taskFlash('success', 'Daily routine and its daily history deleted.'); redirectTasks('tab=daily');
         }
+        if ($action === 'daily_reorder') {
+            $order = $_POST['order'] ?? [];
+            if (!is_array($order) || count($order) > 500) throw new RuntimeException('Invalid daily task order.');
+            $ids = [];
+            foreach ($order as $rawId) {
+                $id = filter_var($rawId, FILTER_VALIDATE_INT);
+                if ($id === false || $id < 1 || isset($ids[$id])) throw new RuntimeException('Invalid daily task order.');
+                $ids[$id] = true;
+            }
+            $dragDate = date('Y-m-d');
+            mysqli_begin_transaction($con);
+            try {
+                $position = 1;
+                foreach (array_keys($ids) as $id) {
+                    $stmt = taskStmt($con, 'UPDATE daily_task_logs SET sort_order=? WHERE id=? AND task_date=?', 'iis', [$position, $id, $dragDate]);
+                    mysqli_stmt_close($stmt);
+                    $position++;
+                }
+                mysqli_commit($con);
+            } catch (Throwable $reorderError) {
+                mysqli_rollback($con);
+                throw $reorderError;
+            }
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success'=>true, 'message'=>'Daily task order saved.']);
+            exit;
+        }
         if ($action === 'daily_log_update') {
             $id = (int)($_POST['log_id'] ?? 0);
             if ($id < 1) throw new RuntimeException('Invalid daily task update.');
@@ -230,7 +261,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             taskFlash('success', $status === 'Completed' ? 'Daily task marked complete.' : 'Daily task updated.'); redirectTasks('tab=daily');
         }
         throw new RuntimeException('Unknown action.');
-    } catch (Throwable $e) { $error = $e->getMessage(); }
+    } catch (Throwable $e) {
+        if (($_POST['action'] ?? '') === 'daily_reorder') {
+            if (isset($con) && $con) mysqli_rollback($con);
+            http_response_code(400); header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['success'=>false, 'message'=>$e->getMessage()]); exit;
+        }
+        $error = $e->getMessage();
+    }
 }
 
 // Filters
@@ -287,7 +325,7 @@ if ($activeTab === 'daily') {
             mysqli_stmt_close($ins);
         }
     }
-    $lr = taskStmt($con, 'SELECT l.*, t.title, t.description, t.priority, t.grade, t.assignee, t.target_time, t.is_active, t.recurrence FROM daily_task_logs l INNER JOIN daily_task_templates t ON t.id=l.template_id WHERE l.task_date=? ORDER BY FIELD(l.status,"Pending","Skipped","Completed"), COALESCE(t.target_time,"23:59:59"), t.title', 's', [$today]);
+    $lr = taskStmt($con, 'SELECT l.*, t.title, t.description, t.priority, t.grade, t.assignee, t.target_time, t.is_active, t.recurrence FROM daily_task_logs l INNER JOIN daily_task_templates t ON t.id=l.template_id WHERE l.task_date=? ORDER BY CASE WHEN l.sort_order=0 THEN 1 ELSE 0 END, l.sort_order, CASE WHEN l.sort_order=0 THEN FIELD(l.status,"Pending","Skipped","Completed") ELSE 0 END, CASE WHEN l.sort_order=0 THEN COALESCE(t.target_time,"23:59:59") ELSE NULL END, CASE WHEN l.sort_order=0 THEN t.title ELSE NULL END, l.id', 's', [$today]);
     $lres = mysqli_stmt_get_result($lr);
     while ($row = mysqli_fetch_assoc($lres)) { $dailyLogs[] = $row; $dailySummary['total']++; $dailySummary[strtolower($row['status'])]++; $dailySummary['progress'] += (int)($row['progress'] ?? 0); }
     if ($dailySummary['total'] > 0) $dailySummary['progress'] = (int)round($dailySummary['progress'] / $dailySummary['total']);
@@ -311,7 +349,8 @@ $filterQuery=$_GET; unset($filterQuery['page']); $filterUrl=http_build_query($fi
 <style>
 :root{--ink:#182230;--muted:#6b7788;--line:#e6eaf0;--paper:#f5f7fb;--white:#fff;--navy:#172554;--blue:#3563e9;--blue-soft:#eef3ff;--green:#16845b;--green-soft:#e9f8f0;--red:#c93442;--red-soft:#fff0f1;--amber:#a96508;--amber-soft:#fff6e6;--purple:#7048c8;--shadow:0 10px 35px rgba(25,43,77,.06)}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}.app{max-width:1500px;margin:auto;padding:28px}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:13px}.logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#1d3270,#3563e9);display:grid;place-items:center;color:#fff;font-size:23px;box-shadow:0 7px 16px #2547a52b}.eyebrow{font-size:11px;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);font-weight:800}.brand h1{font-size:25px;line-height:1.2;margin:2px 0 0;letter-spacing:-.7px}.brand p{margin:5px 0 0;color:var(--muted)}.btn{border:0;border-radius:10px;padding:11px 15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:750;text-decoration:none;cursor:pointer;transition:.18s}.btn:hover{transform:translateY(-1px)}.primary{background:var(--blue);color:#fff;box-shadow:0 6px 14px #3563e926}.secondary{background:#fff;color:#344054;border:1px solid var(--line)}.danger{background:var(--red-soft);color:var(--red)}.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:20px}.stat{background:#fff;border:1px solid var(--line);border-radius:17px;padding:18px;box-shadow:var(--shadow);min-width:0}.stat-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px;font-weight:700}.stat-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:17px;background:var(--blue-soft);color:var(--blue)}.stat strong{display:block;font-size:29px;letter-spacing:-1px;margin:10px 0 3px}.stat small{color:var(--muted)}.overview{background:#fff;border:1px solid var(--line);border-radius:17px;padding:18px 20px;margin-bottom:20px;box-shadow:var(--shadow)}.overview-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:10px}.overview-head strong{font-size:14px}.overview-head span{font-weight:800;color:var(--blue)}.track{height:9px;border-radius:99px;background:#edf0f5;overflow:hidden}.track span{display:block;height:100%;background:linear-gradient(90deg,#3563e9,#63a0ff);border-radius:99px;transition:width .25s}.overview-foot{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px;margin-top:9px}.panel{background:#fff;border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow);overflow:hidden}.panel-head{padding:19px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:14px}.panel-head h2{font-size:17px;margin:0;letter-spacing:-.3px}.panel-head p{color:var(--muted);margin:4px 0 0;font-size:12px}.filters{padding:16px 20px;background:#fbfcfe;border-bottom:1px solid var(--line)}.filter-grid{display:grid;grid-template-columns:minmax(180px,2fr) repeat(5,minmax(125px,1fr));gap:9px}.field{display:flex;flex-direction:column;gap:6px;min-width:0}.field label{font-size:11px;font-weight:800;color:#667085}.field input,.field select,.field textarea{width:100%;border:1px solid #dce2eb;background:#fff;border-radius:9px;padding:10px 11px;color:var(--ink);font:inherit;outline:none;min-width:0}.field input:focus,.field select:focus,.field textarea:focus{border-color:#7594ff;box-shadow:0 0 0 3px #3563e916}.filter-actions{display:flex;gap:8px;align-items:end}.quick-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}.quick{border:1px solid var(--line);background:#fff;color:#596579;border-radius:99px;padding:7px 11px;font-size:12px;font-weight:750;text-decoration:none}.quick.active,.quick:hover{background:var(--blue-soft);color:var(--blue);border-color:#cdd9ff}.table-wrap{width:100%;overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:1060px}th{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:#7b8797;text-align:left;background:#fff;padding:13px 15px;border-bottom:1px solid var(--line);white-space:nowrap}td{padding:15px;border-bottom:1px solid #edf0f5;vertical-align:middle}tbody tr:hover{background:#fbfcff}tbody tr:last-child td{border-bottom:0}.task-title{font-weight:800;color:#202c3c;text-decoration:none}.task-title:hover{color:var(--blue)}.task-desc{font-size:12px;color:var(--muted);margin-top:4px;max-width:310px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:5px 9px;font-size:11px;font-weight:800;white-space:nowrap}.pill:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.p-urgent{background:var(--red-soft);color:var(--red)}.p-high{background:var(--amber-soft);color:var(--amber)}.p-medium{background:var(--blue-soft);color:var(--blue)}.p-low{background:#f1f3f6;color:#657184}.s-todo{background:#f1f3f6;color:#657184}.s-progress{background:var(--blue-soft);color:var(--blue)}.s-hold,.s-review{background:var(--amber-soft);color:var(--amber)}.s-blocked{background:var(--red-soft);color:var(--red)}.s-completed{background:var(--green-soft);color:var(--green)}.s-cancelled{background:#f1f3f6;color:#7d8795}.grade{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:9px;font-weight:900;font-size:12px}.grade-A{background:#e7f8ef;color:#128052}.grade-B{background:#eaf0ff;color:#315bd5}.grade-C{background:#fff4dc;color:#a36b00}.grade-D{background:#ffebee;color:#c23543}.progress-cell{min-width:130px}.progress-line{display:flex;align-items:center;gap:8px}.progress-line .track{height:6px;flex:1}.progress-line .track span{background:#4774ee}.progress-number{font-size:11px;color:#596579;font-weight:800;min-width:30px;text-align:right}.due{font-size:12px;font-weight:750;white-space:nowrap}.due.overdue{color:var(--red)}.due.today{color:var(--amber)}.due.done{color:var(--green)}.actions{display:flex;gap:5px}.icon-btn{border:1px solid var(--line);background:#fff;color:#596579;border-radius:8px;width:31px;height:31px;display:grid;place-items:center;text-decoration:none;cursor:pointer}.icon-btn:hover{border-color:#c8d4ff;background:var(--blue-soft);color:var(--blue)}.empty{padding:50px 20px;text-align:center;color:var(--muted)}.empty .big{font-size:36px;margin-bottom:8px}.pagination{display:flex;align-items:center;justify-content:space-between;padding:15px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.pages{display:flex;gap:6px}.pages a{padding:7px 10px;border:1px solid var(--line);border-radius:8px;color:#475467;text-decoration:none;background:#fff}.pages a.current{background:var(--blue);color:#fff;border-color:var(--blue)}.alert{padding:12px 15px;border-radius:11px;margin-bottom:16px;font-weight:700}.alert.success{background:var(--green-soft);color:var(--green)}.alert.error{background:var(--red-soft);color:var(--red)}.modal-backdrop{position:fixed;inset:0;background:#0d1734a6;display:none;align-items:center;justify-content:center;padding:20px;z-index:50;overflow:auto}.modal-backdrop.open{display:flex}.modal{width:min(820px,100%);max-height:94vh;overflow:auto;background:#fff;border-radius:20px;box-shadow:0 30px 90px #07132d45}.modal-head{padding:21px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:#fff;z-index:1}.modal-head h2{margin:0;font-size:19px}.close{border:0;background:#f1f3f6;border-radius:9px;width:34px;height:34px;font-size:21px;cursor:pointer}.modal-body{padding:22px 24px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.full{grid-column:1/-1}.field textarea{min-height:100px;resize:vertical}.form-footer{display:flex;justify-content:flex-end;gap:9px;padding-top:20px;margin-top:20px;border-top:1px solid var(--line)}.details-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}.detail-box{background:#f8faff;border:1px solid var(--line);border-radius:12px;padding:12px}.detail-box small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.6px;font-weight:800}.detail-box strong{display:block;margin-top:5px}.detail-description{white-space:pre-wrap;line-height:1.65;color:#465366}.notes{margin-top:22px}.notes h3{margin:0 0 12px;font-size:15px}.note{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:9px}.note-meta{font-size:11px;color:var(--muted);margin-bottom:6px}.note-text{white-space:pre-wrap;overflow-wrap:anywhere}.inline-update{display:flex;align-items:center;gap:7px}.inline-update select{max-width:125px;border:1px solid var(--line);border-radius:7px;padding:5px;font-size:11px}.inline-update button{border:0;background:var(--blue-soft);color:var(--blue);border-radius:7px;padding:6px 8px;font-weight:800;cursor:pointer;font-size:11px}.footer{padding:18px 0;text-align:center;color:#8a94a4;font-size:11px}.mobile-hint{display:none;color:var(--muted);font-size:11px;padding:0 20px 12px}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.filter-grid .search-field{grid-column:span 2}}@media(max-width:700px){.app{padding:15px}.top{align-items:flex-start}.brand h1{font-size:21px}.brand p{max-width:240px}.top .btn{padding:10px;font-size:12px}.logo{width:42px;height:42px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.stat{padding:14px}.stat strong{font-size:25px}.stat:last-child{grid-column:span 2}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filter-grid .search-field{grid-column:span 2}.filter-actions{grid-column:span 2}.filter-actions .btn{flex:1}.panel-head{padding:16px}.filters{padding:13px}.mobile-hint{display:block}.pagination{gap:10px;flex-wrap:wrap}.form-grid{grid-template-columns:1fr}.full{grid-column:auto}.modal-body{padding:17px}.modal-head{padding:17px}.details-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview{padding:15px}.overview-foot{flex-wrap:wrap}}
-.tabs{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}.tab-link{display:inline-flex;gap:8px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:#fff;color:#526071;text-decoration:none;font-weight:800}.tab-link.active{background:var(--navy);border-color:var(--navy);color:#fff}.daily-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:18px}.daily-card{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}.daily-card-head{padding:17px 19px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}.daily-card-head h2{font-size:16px;margin:0}.daily-card-head p{font-size:12px;color:var(--muted);margin:4px 0 0}.daily-list{padding:8px 18px}.daily-item{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:12px;align-items:start;padding:15px 0;border-bottom:1px solid #edf0f5}.daily-item:last-child{border-bottom:0}.daily-check{width:22px;height:22px;accent-color:var(--green);margin-top:2px}.daily-title{font-weight:850}.daily-item.done .daily-title{text-decoration:line-through;color:#84909f}.daily-progress{margin-top:10px;max-width:390px}.daily-progress-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:var(--muted);font-weight:800;margin-bottom:6px}.daily-progress-line{display:flex;align-items:center;gap:8px}.daily-progress-line .track{height:7px;flex:1}.daily-progress-line .track span{background:#4774ee}.daily-progress-number{font-size:11px;color:#596579;font-weight:800;min-width:34px;text-align:right}.daily-progress-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px}.daily-progress-form select{border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:11px;background:#fff;color:var(--ink)}.daily-meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px;font-size:11px;color:var(--muted)}.daily-note{width:100%;margin-top:9px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:12px}.daily-actions{display:flex;gap:6px;flex-wrap:wrap}.small-btn{border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 9px;cursor:pointer;font-weight:750;font-size:11px;color:#465366}.small-btn.complete{background:var(--green-soft);color:var(--green);border-color:#ccebd9}.routine-list{padding:0 18px}.routine{padding:14px 0;border-bottom:1px solid #edf0f5}.routine:last-child{border-bottom:0}.routine-top{display:flex;justify-content:space-between;gap:10px}.routine-title{font-weight:850}.routine-description{color:var(--muted);font-size:12px;margin-top:4px}.routine-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.daily-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}.daily-stat{padding:14px;background:#fff;border:1px solid var(--line);border-radius:13px}.daily-stat small{display:block;color:var(--muted);font-weight:750}.daily-stat strong{display:block;font-size:23px;margin-top:5px}.days-picker{display:flex;flex-wrap:wrap;gap:8px}.days-picker label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px}.days-picker input{width:auto}.routine-muted{opacity:.58}.history-note{font-size:11px;color:var(--muted);margin-top:6px}@media(max-width:900px){.daily-layout{grid-template-columns:1fr}}
+.tabs{display:flex;gap:8px;margin:0 0 18px;flex-wrap:wrap}.tab-link{display:inline-flex;gap:8px;align-items:center;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:#fff;color:#526071;text-decoration:none;font-weight:800}.tab-link.active{background:var(--navy);border-color:var(--navy);color:#fff}.daily-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:18px}.daily-card{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}.daily-card-head{padding:12px 15px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px}.daily-card-head h2{font-size:16px;margin:0}.daily-card-head p{font-size:12px;color:var(--muted);margin:4px 0 0}.daily-list{padding:4px 14px}.daily-item{display:grid;grid-template-columns:20px 24px minmax(0,1fr) auto;gap:8px;align-items:start;padding:8px 0;border-bottom:1px solid #edf0f5}.daily-item:last-child{border-bottom:0}.daily-check{width:18px;height:18px;accent-color:var(--green);margin-top:2px}.daily-title{font-weight:850}.daily-item.done .daily-title{text-decoration:line-through;color:#84909f}.daily-progress{margin-top:5px;max-width:390px}.daily-progress-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;color:var(--muted);font-weight:800;margin-bottom:3px}.daily-progress-line{display:flex;align-items:center;gap:8px}.daily-progress-line .track{height:5px;flex:1}.daily-progress-line .track span{background:#4774ee}.daily-progress-number{font-size:11px;color:#596579;font-weight:800;min-width:34px;text-align:right}.daily-progress-form{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:4px}.daily-progress-form select{border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:11px;background:#fff;color:var(--ink)}.daily-meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;font-size:10px;color:var(--muted)}.daily-note{width:100%;margin-top:5px;border:1px solid var(--line);border-radius:7px;padding:5px 7px;font:inherit;font-size:11px;line-height:1.35;min-height:42px}.daily-actions{display:flex;gap:6px;flex-wrap:wrap}.small-btn{border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 9px;cursor:pointer;font-weight:750;font-size:11px;color:#465366}.small-btn.complete{background:var(--green-soft);color:var(--green);border-color:#ccebd9}.routine-list{padding:0 18px}.routine{padding:14px 0;border-bottom:1px solid #edf0f5}.routine:last-child{border-bottom:0}.routine-top{display:flex;justify-content:space-between;gap:10px}.routine-title{font-weight:850}.routine-description{color:var(--muted);font-size:12px;margin-top:4px}.routine-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.daily-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}.daily-stat{padding:14px;background:#fff;border:1px solid var(--line);border-radius:13px}.daily-stat small{display:block;color:var(--muted);font-weight:750}.daily-stat strong{display:block;font-size:23px;margin-top:5px}.days-picker{display:flex;flex-wrap:wrap;gap:8px}.days-picker label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12px}.days-picker input{width:auto}.routine-muted{opacity:.58}.history-note{font-size:11px;color:var(--muted);margin-top:6px}.daily-drag-handle{display:flex;align-items:flex-start;justify-content:center;color:#8994a5;font-size:20px;line-height:19px;cursor:grab;user-select:none;touch-action:none}.daily-drag-handle:active{cursor:grabbing}.daily-draggable.dragging{opacity:.45;background:#eef3ff}.daily-draggable.drag-over{border-top:3px solid var(--blue)}.daily-sort-status{font-size:12px;color:var(--muted);font-weight:700}.daily-sort-status.saved{color:var(--green)}.daily-sort-status.error{color:var(--red)}@media(max-width:500px){.daily-item{grid-template-columns:18px 24px minmax(0,1fr)}.daily-item>.daily-actions{grid-column:3}.daily-drag-handle{font-size:21px}}
+@media(max-width:900px){.daily-layout{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -333,11 +372,11 @@ $filterQuery=$_GET; unset($filterQuery['page']); $filterUrl=http_build_query($fi
 </section>
 <section class="overview"><div class="overview-head"><strong>Today's routine progress</strong><span><?=$dailySummary['progress']?>% complete</span></div><div class="track"><span style="width:<?=$dailySummary['progress']?>%;background:var(--green)"></span></div><div class="overview-foot"><span><?=h(date('l, d M Y'))?></span><span>Average progress across <?=number_format($dailySummary['total'])?> scheduled tasks</span></div></section>
 <div class="daily-layout"><div>
-<section class="daily-card"><div class="daily-card-head"><div><h2>Today's checklist</h2><p>Each date has its own completion record, so previous days remain in history.</p></div><span class="pill p-medium"><?=count($dailyLogs)?> tasks</span></div>
+<section class="daily-card"><div class="daily-card-head"><div><h2>Today's checklist</h2><p>Drag tasks by the ⠿ handle to reorder. Changes save automatically.</p></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span id="dailySortStatus" class="daily-sort-status" aria-live="polite">Order saved</span><span class="pill p-medium"><?=count($dailyLogs)?> tasks</span></div></div>
 <div class="daily-list">
 <?php if (!$dailyLogs): ?><div class="empty"><div class="big">☀</div><strong>No routines scheduled today</strong><p>Create a daily routine on the right and it will appear here on its scheduled days.</p></div><?php endif; ?>
-<?php foreach ($dailyLogs as $log): ?><div class="daily-item <?=($log['status']==='Completed'?'done':'')?>">
-<form method="post" style="display:contents"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="daily_log_update"><input type="hidden" name="log_id" value="<?=(int)$log['id']?>"><input type="hidden" name="status" value="<?=($log['status']==='Completed'?'Pending':'Completed')?>"><input type="hidden" name="progress" value="<?=($log['status']==='Completed'?0:100)?>"><input class="daily-check" type="checkbox" <?=($log['status']==='Completed'?'checked':'')?> onchange="this.form.submit()" aria-label="Mark <?=h($log['title'])?> complete"></form>
+<?php foreach ($dailyLogs as $log): ?><div class="daily-item daily-draggable <?=($log['status']==='Completed'?'done':'')?>" draggable="true" data-log-id="<?=(int)$log['id']?>">
+<div class="daily-drag-handle" title="Drag to reorder" aria-label="Drag to reorder">⠿</div><form method="post" style="display:contents"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="daily_log_update"><input type="hidden" name="log_id" value="<?=(int)$log['id']?>"><input type="hidden" name="status" value="<?=($log['status']==='Completed'?'Pending':'Completed')?>"><input type="hidden" name="progress" value="<?=($log['status']==='Completed'?0:100)?>"><input class="daily-check" type="checkbox" <?=($log['status']==='Completed'?'checked':'')?> onchange="this.form.submit()" aria-label="Mark <?=h($log['title'])?> complete"></form>
 <div><div class="daily-title"><?=h($log['title'])?></div><?php if ($log['description']): ?><div class="routine-description"><?=h($log['description'])?></div><?php endif; ?><div class="daily-meta"><span class="pill p-<?=h(strtolower($log['priority']))?>"><?=h($log['priority'])?></span><span>Grade <?=h($log['grade'])?></span><?php if($log['assignee']):?><span>Assigned: <?=h($log['assignee'])?></span><?php endif;?><?php if($log['target_time']):?><span>Target: <?=h(date('h:i A',strtotime($log['target_time'])))?></span><?php endif; ?><span><?=h($log['status'])?></span></div>
 <div class="daily-progress"><div class="daily-progress-head"><span>Task progress</span><span><?= (int)($log['progress'] ?? 0) ?>%</span></div><div class="daily-progress-line"><div class="track"><span style="width:<?=min(100,max(0,(int)($log['progress'] ?? 0)))?>%;<?=((int)($log['progress'] ?? 0)===100?'background:var(--green)':'')?>"></span></div><span class="daily-progress-number"><?= (int)($log['progress'] ?? 0) ?>%</span></div><form class="daily-progress-form" method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="daily_log_update"><input type="hidden" name="log_id" value="<?=(int)$log['id']?>"><input type="hidden" name="status" value="<?=h($log['status'])?>"><label for="daily_progress_<?=(int)$log['id']?>" class="eyebrow">Update</label><select id="daily_progress_<?=(int)$log['id']?>" name="progress"><?php foreach([0,10,20,30,40,50,60,70,80,90,100] as $pv):?><option value="<?=$pv?>" <?=((int)($log['progress'] ?? 0)===$pv?'selected':'')?>><?=$pv?>%</option><?php endforeach;?></select><button class="small-btn" type="submit">Save progress</button></form></div>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($csrf)?>"><input type="hidden" name="action" value="daily_log_update"><input type="hidden" name="log_id" value="<?=(int)$log['id']?>"><input type="hidden" name="status" value="<?=h($log['status'])?>"><input type="hidden" name="progress" value="<?=(int)($log['progress'] ?? 0)?>"><textarea class="daily-note" name="note" rows="2" placeholder="Today's note / result / follow-up…"><?=h($log['note'])?></textarea><div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="small-btn" type="submit">Save note</button></div></form>
@@ -422,6 +461,73 @@ function editTask(t){if(document.getElementById('detailModal')){document.getElem
 document.getElementById('taskModal').addEventListener('click',e=>{if(e.target.id==='taskModal')closeTaskModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTaskModal()});
 const statusEl=document.getElementById('f_status'), progressEl=document.getElementById('f_progress');statusEl.addEventListener('change',()=>{if(statusEl.value==='Completed')progressEl.value=100});progressEl.addEventListener('change',()=>{if(Number(progressEl.value)>=100&&statusEl.value!=='Completed')statusEl.value='In Review'});
 function toggleDaysPicker(){const el=document.getElementById('daysPicker'),sel=document.getElementById('dailyRecurrence');if(el&&sel)el.style.display=sel.value==='Selected days'?'block':'none'}toggleDaysPicker();
+
+// Daily checklist drag-and-drop; persist each new order to the database immediately.
+(function initDailyTaskSorting(){
+  const list = document.querySelector('.daily-list');
+  if (!list) return;
+  const status = document.getElementById('dailySortStatus');
+  const csrf = <?=json_encode($csrf)?>;
+  const page = <?=json_encode($selfPage)?>;
+  let dragging = null;
+  let dragArmed = false;
+  let saveChain = Promise.resolve();
+  function setStatus(message, kind){
+    if (!status) return;
+    status.textContent = message;
+    status.classList.remove('saved','error');
+    if (kind) status.classList.add(kind);
+  }
+  function getRows(){ return Array.from(list.querySelectorAll('.daily-draggable[data-log-id]')); }
+  function persistOrder(){
+    const ids = getRows().map(row => row.dataset.logId);
+    setStatus('Saving order…', '');
+    const body = new URLSearchParams();
+    body.set('csrf', csrf);
+    body.set('action', 'daily_reorder');
+    ids.forEach(id => body.append('order[]', id));
+    saveChain = saveChain.then(() => fetch(page + '?tab=daily', {
+      method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With':'XMLHttpRequest'},
+      body:body.toString(), credentials:'same-origin'
+    })).then(async response => {
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Could not save order.');
+      setStatus('Order saved automatically', 'saved');
+    }).catch(error => {
+      setStatus('Save failed — refresh and try again', 'error');
+      console.error('Daily task order save failed:', error);
+    });
+  }
+  getRows().forEach(row => {
+    const handle = row.querySelector('.daily-drag-handle');
+    if (handle) handle.addEventListener('pointerdown', () => { dragArmed = true; });
+    row.addEventListener('dragstart', event => {
+      if (!dragArmed) { event.preventDefault(); return; }
+      dragArmed = false;
+      dragging = row;
+      row.classList.add('dragging');
+      if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.dataset.logId); }
+    });
+    row.addEventListener('dragover', event => {
+      event.preventDefault();
+      if (!dragging || dragging === row) return;
+      const rect = row.getBoundingClientRect();
+      const after = event.clientY > rect.top + rect.height / 2;
+      row.classList.toggle('drag-over', !after);
+      if (after) row.classList.remove('drag-over');
+      list.insertBefore(dragging, after ? row.nextSibling : row);
+    });
+    row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+    row.addEventListener('drop', event => { event.preventDefault(); row.classList.remove('drag-over'); });
+    row.addEventListener('dragend', () => {
+      getRows().forEach(item => item.classList.remove('dragging','drag-over'));
+      const moved = dragging !== null;
+      dragging = null;
+      dragArmed = false;
+      if (moved) persistOrder();
+    });
+  });
+})();
 </script>
 </body></html>
 <?php mysqli_close($con); ?>
