@@ -381,6 +381,10 @@ array_splice($boardItems, min(count($boardItems), $allAreaPosition - 1), 0, [[ '
 <?php endif; ?>
 <div class="summary"><div class="stat"><strong><?= count($areaList) ?></strong><span>Areas</span></div><div class="stat"><strong><?= count($allLands) ?></strong><span>Shown Lands</span></div><div class="stat"><strong><?= count($hiddenLands) ?></strong><span>Hidden / Off</span></div><div class="stat"><strong>Drag &amp; Drop</strong><span>Set Your Focus</span></div></div>
 <div class="hint">Tip: drag an area by its header to change area priority. Drag a land row to change priority within that same area. Click <b>Open Land Record</b> to open the linked entry in <code>available_lands.php</code> in a new tab.</div>
+<div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Area we are working on: Naroda, Gandhinagar, Charodi, Zundal, SG Highway</div>
+<div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Land Confirmation(Pricing, Land Size) is most needed before the sharing [Land Confirmation Process]</div>
+<div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Broker's Rule that there should be we are talking to only person who has land owner</div>
+
 <?php if (!$areaList): ?><div class="empty"><h3>No lands are currently ON</h3><p>Turn a land ON in Hidden / Off Lands below, or add a new land to display it in ALL AREA and its own area.</p></div><?php else: ?>
 <div class="areas" id="areas">
 <?php foreach ($boardItems as $ai => $area): if (!empty($area['is_all'])): ?>
