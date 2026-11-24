@@ -9,7 +9,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>The Divine Lands | Control Panel</title>
+<title>Index</title>
+<link rel="icon" type="image/png" href="logo.png">
 <style>
 *{box-sizing:border-box}
 :root{
@@ -207,7 +208,7 @@ body{
     <div class="arrow">›</div>
 </a>
 
-<a class="card gold" href="available_lands.php">
+<a class="card gold" href="available_lands2.php">
     <div class="card-icon">⌂</div>
     <div class="card-content">
         <span class="card-number">04 · Land Inventory</span>
@@ -284,7 +285,7 @@ body{
 </a>
 
 
-<a class="card blue" href="land_formatter5.php">
+<a class="card blue" href="land_formatternn5.php">
     <div class="card-icon">⌕</div>
     <div class="card-content">
         <span class="card-number">10 · Format_Land</span>
@@ -316,6 +317,27 @@ body{
     <div class="arrow">›</div>
 </a>
 
+
+<a class="card gold" href="land_owners.php">
+    <div class="card-icon">⌕</div>
+    <div class="card-content">
+        <span class="card-number">12. Area Wise Land Details</span>
+        <h3>Land Details</h3>
+        <!-- <p>Open complete group information and manage the internal group details.</p> -->
+    </div>
+    <div class="arrow">›</div>
+</a>
+
+
+<a class="card gold" href="dailytimer.php">
+    <div class="card-icon">⌕</div>
+    <div class="card-content">
+        <span class="card-number">13. Daily Timer</span>
+        <h3>Track your Hours Here</h3>
+        <!-- <p>Open complete group information and manage the internal group details.</p> -->
+    </div>
+    <div class="arrow">›</div>
+</a>
 </section>
 
 <div class="footer">THE DIVINE LANDS &nbsp;•&nbsp; MANAGEMENT SYSTEM</div>

@@ -383,7 +383,15 @@ array_splice($boardItems, min(count($boardItems), $allAreaPosition - 1), 0, [[ '
 <div class="hint">Tip: drag an area by its header to change area priority. Drag a land row to change priority within that same area. Click <b>Open Land Record</b> to open the linked entry in <code>available_lands.php</code> in a new tab.</div>
 <div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Area we are working on: Naroda, Gandhinagar, Charodi, Zundal, SG Highway</div>
 <div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Land Confirmation(Pricing, Land Size) is most needed before the sharing [Land Confirmation Process]</div>
-<div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Broker's Rule that there should be we are talking to only person who has land owner</div>
+<div style="font-size:12px;font-weight:bold;padding:10px;color:white;background-color: #bde9af;" class="hint">Broker's Rule that there should be we are talking to only person who has land owner [Sahil, Aayush, Kesubhai Dholakuva, Vipul bhai]</div>
+<div style="padding:12px 14px;border-radius:10px;font-size:12px;font-weight:800;background-color:#fff1f2;border:1px solid #efc8cc;color:#a52e38;" class="hint">
+    <h3>Land Confirmation Rules:</h3>
+    EX:Sahil, Aayush, Kesubhai Dholakuva, Vipul bhai </br>
+    1. Please Talk to land owner</br>
+    2. Have you visited Land Before (in our Working AREAs)</br>
+    3. Pricing and Land Size is correct or not</br>
+    (Working Area: Naroda, Zundal, Gandhinagar, Chharodi)
+</div>
 
 <?php if (!$areaList): ?><div class="empty"><h3>No lands are currently ON</h3><p>Turn a land ON in Hidden / Off Lands below, or add a new land to display it in ALL AREA and its own area.</p></div><?php else: ?>
 <div class="areas" id="areas">

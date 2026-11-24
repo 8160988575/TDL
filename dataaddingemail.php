@@ -80,7 +80,9 @@ $area_options = [
     'Motera',
     'AMedium',
     'ABig',
-    'Dehgam'
+    'Dehgam',
+    'Ognaj',
+    'Maninagar'
 
 ];
 
