@@ -78,6 +78,51 @@ body{
 .intro h2{margin:0;font-size:27px;color:var(--navy)}
 .intro p{margin:8px auto 0;max-width:600px;color:var(--muted);font-size:12px;line-height:1.7}
 
+/* Module search */
+.module-search-wrap{
+    max-width:560px;
+    margin:0 auto 20px;
+    position:relative;
+}
+.module-search{
+    width:100%;
+    height:48px;
+    padding:0 16px 0 45px;
+    border:1px solid var(--line);
+    border-radius:13px;
+    background:#fff;
+    color:var(--text);
+    font:inherit;
+    font-size:13px;
+    outline:none;
+    box-shadow:0 8px 22px rgba(20,52,75,.05);
+    transition:border-color .2s ease,box-shadow .2s ease;
+}
+.module-search:focus{
+    border-color:#8fb5cb;
+    box-shadow:0 0 0 4px rgba(35,107,152,.09);
+}
+.module-search-icon{
+    position:absolute;
+    left:16px;
+    top:50%;
+    transform:translateY(-50%);
+    color:var(--muted);
+    font-size:19px;
+    pointer-events:none;
+}
+.no-search-results{
+    display:none;
+    grid-column:1/-1;
+    padding:25px;
+    text-align:center;
+    color:var(--muted);
+    background:#fff;
+    border:1px solid var(--line);
+    border-radius:16px;
+    font-size:13px;
+}
+
 /* Cards */
 .cards{
     display:grid;
@@ -176,6 +221,18 @@ body{
     <p>Select a section below to manage groups, review group information, or manage your available land inventory.</p>
 </section>
 
+<div class="module-search-wrap">
+    <span class="module-search-icon">⌕</span>
+    <input
+        type="search"
+        id="moduleSearch"
+        class="module-search"
+        placeholder="Search modules..."
+        autocomplete="off"
+        aria-label="Search management modules"
+    >
+</div>
+
 <section class="cards">
 
 <a class="card green" href="dataaddingemail.php">
@@ -242,7 +299,7 @@ body{
 </a>
 
 
-<a class="card blue" href="client_handling4n.php">
+<a class="card blue" href="client_handling4nn.php">
     <div class="card-icon">⌕</div>
     <div class="card-content">
         <span class="card-number">07 · Client Handling</span>
@@ -322,7 +379,7 @@ body{
     <div class="card-icon">⌕</div>
     <div class="card-content">
         <span class="card-number">12. Area Wise Land Details</span>
-        <h3>Land Details</h3>
+        <h3>ALL Land Details</h3>
         <!-- <p>Open complete group information and manage the internal group details.</p> -->
     </div>
     <div class="arrow">›</div>
@@ -339,6 +396,32 @@ body{
     <div class="arrow">›</div>
 </a>
 </section>
+
+<script>
+(function(){
+    const searchInput = document.getElementById('moduleSearch');
+    const cards = Array.from(document.querySelectorAll('.cards .card'));
+    const cardsContainer = document.querySelector('.cards');
+
+    const noResults = document.createElement('div');
+    noResults.className = 'no-search-results';
+    noResults.textContent = 'No matching module found.';
+    cardsContainer.appendChild(noResults);
+
+    searchInput.addEventListener('input', function(){
+        const query = this.value.trim().toLowerCase();
+        let visibleCount = 0;
+
+        cards.forEach(function(card){
+            const matches = card.textContent.toLowerCase().includes(query);
+            card.style.display = matches ? '' : 'none';
+            if(matches) visibleCount++;
+        });
+
+        noResults.style.display = visibleCount === 0 ? 'block' : 'none';
+    });
+})();
+</script>
 
 <div class="footer">THE DIVINE LANDS &nbsp;•&nbsp; MANAGEMENT SYSTEM</div>
 
