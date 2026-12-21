@@ -1294,39 +1294,14 @@ if (
 
                 $idx = $nameIndex[$norm];
 
-                /*
-                 * Never overwrite a phone number already present in the grid.
-                 * A new, different number goes into the next empty slot:
-                 * Number 1 stays as-is, then Number 2, then Number 3.
-                 * If the pasted number is identical to an existing number,
-                 * leave the phone slots unchanged; the entry count below is
-                 * still increased because this is a new pasted entry.
-                 */
-                /* Keep each new entry's number, including an identical repeat.
-                   If Number 1 is occupied, fill Number 2; then Number 3.
-                   Never replace an occupied slot. */
+                /* Merge only genuinely new mobile numbers.
+                   Existing identical numbers will not occupy another slot. */
                 $latestMobiles = (array)($pasted['entry_mobiles'] ?? $pasted['mobiles'] ?? []);
-                $targetMobiles = array_slice(
-                    array_pad((array)($merged[$idx]['mobiles'] ?? []), 3, ''),
-                    0,
-                    3
+
+                $mergeMobileNumbers(
+                    $merged[$idx]['mobiles'],
+                    $latestMobiles
                 );
-
-                foreach ($latestMobiles as $latestMobile) {
-                    $latestMobile = cleanMobile($latestMobile);
-                    if ($latestMobile === '') {
-                        continue;
-                    }
-
-                    for ($slot = 0; $slot < 3; $slot++) {
-                        if (trim((string)$targetMobiles[$slot]) === '') {
-                            $targetMobiles[$slot] = $latestMobile;
-                            break;
-                        }
-                    }
-                }
-
-                $merged[$idx]['mobiles'] = $targetMobiles;
 
                 /* Same name = one more occurrence. Do not compare phone
                    numbers: an identical number on a new entry still counts. */

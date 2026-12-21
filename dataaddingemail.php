@@ -3948,150 +3948,179 @@ function updateMainRow(
    G = Number3
 ========================================================= */
 
+
+/* =========================================================
+   COPY NAME + NUMBERS
+
+   Excel:
+
+   A = Company Name (Row 1) / Scheme Name (Row 2)
+   B = Name
+   C = Blank
+   D = Blank
+   E = Blank
+   F = Number1
+   G = Number2
+   H = Number3
+   I = Relation1
+========================================================= */
+
 function copyNamesAndNumbers()
 {
-
     const table =
         document.getElementById(
             'contactTable'
         );
 
-
     if (!table) {
-
         return;
-
     }
 
+    // Get Company and Scheme names
+    const companyNameInput =
+        document.querySelector(
+            'input[name="company_name"]'
+        );
+
+    const schemeNameInput =
+        document.querySelector(
+            'input[name="scheme_name"]'
+        );
+
+    const companyName =
+        companyNameInput
+            ? companyNameInput.value.trim()
+            : '';
+
+    const schemeName =
+        schemeNameInput
+            ? schemeNameInput.value.trim()
+            : '';
 
     const rows =
         table.querySelectorAll(
             'tbody tr'
         );
 
-
     let output =
         [];
 
-
     rows.forEach(
-        function(row)
+        function(row, index)
         {
-
-
             const name =
                 row.querySelector(
                     'input[name="person_name[]"]'
                 );
-
 
             const number1 =
                 row.querySelector(
                     'input[name="number1[]"]'
                 );
 
-
             const number2 =
                 row.querySelector(
                     'input[name="number2[]"]'
                 );
-
 
             const number3 =
                 row.querySelector(
                     'input[name="number3[]"]'
                 );
 
-
             const relation1 =
                 row.querySelector(
                     'input[name="relation1[]"]'
                 );
-
 
             const nameValue =
                 name
                     ? name.value.trim()
                     : '';
 
-
             const number1Value =
                 number1
                     ? number1.value.trim()
                     : '';
-
 
             const number2Value =
                 number2
                     ? number2.value.trim()
                     : '';
 
-
             const number3Value =
                 number3
                     ? number3.value.trim()
                     : '';
-
 
             const relation1Value =
                 relation1
                     ? relation1.value.trim()
                     : '';
 
+            // First column: Company in row 1, Scheme in row 2
+            const firstColumnValue =
+                index === 0
+                    ? companyName
+                    : index === 1
+                        ? schemeName
+                        : '';
 
             output.push(
-
+                firstColumnValue +
+                '\t' +
                 nameValue +
-
                 '\t' +
-
                 '' +
-
                 '\t' +
-
                 '' +
-
                 '\t' +
-
                 '' +
-
                 '\t' +
-
                 number1Value +
-
                 '\t' +
-
                 number2Value +
-
                 '\t' +
-
                 number3Value +
-
                 '\t' +
-
                 relation1Value
-
             );
-
         }
     );
 
+    // If there is only one contact, still include Scheme Name in A2
+    if (output.length < 2) {
+
+        if (output.length === 0) {
+            const companyRow =
+                Array(9).fill('');
+
+            companyRow[0] = companyName;
+
+            output.push(
+                companyRow.join('\t')
+            );
+        }
+
+        const schemeRow =
+            Array(9).fill('');
+
+        schemeRow[0] = schemeName;
+
+        output.push(
+            schemeRow.join('\t')
+        );
+    }
 
     const text =
         output.join(
             '\n'
         );
 
-
     if (
-
         navigator.clipboard &&
-
         window.isSecureContext
-
     ) {
-
-
         navigator.clipboard
             .writeText(
                 text
@@ -4099,34 +4128,25 @@ function copyNamesAndNumbers()
             .then(
                 function()
                 {
-
                     showCopied();
-
                 }
             )
             .catch(
                 function()
                 {
-
                     fallbackCopy(
                         text
                     );
-
                 }
             );
-
-
     }
-
     else {
-
         fallbackCopy(
             text
         );
-
     }
-
 }
+
 
 
 /* =========================================================

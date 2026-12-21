@@ -82,8 +82,7 @@ $area_options = [
     'Bhat',
     'Motera',
     'AMedium',
-    'ABig',
-    'Dehgam'
+    'ABig'
 
 ];
 
@@ -357,6 +356,7 @@ function parseContacts($input)
                 'name'            => $name,
                 'email'           => $email,
                 'mobiles'         => [],
+                'entry_mobiles'   => [],
                 'duplicate_count' => 1,
                 'relation1'       => ''
             ];
@@ -372,6 +372,14 @@ function parseContacts($input)
                 $email !== ''
             ) {
                 $result[$key]['email'] = $email;
+            }
+        }
+
+        /* Preserve numbers per pasted occurrence, including repeats. The edit-mode
+           merge uses this list to put each new entry into the next empty slot. */
+        foreach ($mobiles as $mobile) {
+            if (count($result[$key]['entry_mobiles']) < 3) {
+                $result[$key]['entry_mobiles'][] = $mobile;
             }
         }
 
@@ -677,9 +685,16 @@ function parseContacts($input)
                             'name'            => $name,
                             'email'           => '',
                             'mobiles'         => [],
+                            'entry_mobiles'   => [],
                             'duplicate_count' => 1,
                             'relation1'       => ''
                         ];
+
+                        foreach ([$mobile1, $mobile2, $mobile3] as $number) {
+                            if ($number !== '' && count($result[$key]['entry_mobiles']) < 3) {
+                                $result[$key]['entry_mobiles'][] = $number;
+                            }
+                        }
 
                         foreach (
                             [$mobile1, $mobile2, $mobile3]
@@ -701,9 +716,15 @@ function parseContacts($input)
 
                     } else {
 
-                        /* Same name: count only. */
+                        /* Same name: this is another pasted entry, even if its number repeats. */
                         $result[$key]['duplicate_count'] =
                             (int)($result[$key]['duplicate_count'] ?? 1) + 1;
+
+                        foreach ([$mobile1, $mobile2, $mobile3] as $number) {
+                            if ($number !== '' && count($result[$key]['entry_mobiles'] ?? []) < 3) {
+                                $result[$key]['entry_mobiles'][] = $number;
+                            }
+                        }
 
                         foreach (
                             [$mobile1, $mobile2, $mobile3] as $number
@@ -853,11 +874,18 @@ function parseContacts($input)
                 'name'    => $name,
                 'email'   => '',
                 'mobiles' => [],
+                'entry_mobiles' => [],
                 'duplicate_count' => 1
             ];
         } else {
             $result[$key]['duplicate_count'] =
                 (int)($result[$key]['duplicate_count'] ?? 1) + 1;
+        }
+
+        foreach (array_slice($numbers, 0, 3) as $entryNumber) {
+            if ($entryNumber !== '' && count($result[$key]['entry_mobiles'] ?? []) < 3) {
+                $result[$key]['entry_mobiles'][] = $entryNumber;
+            }
         }
 
         foreach (
@@ -1152,21 +1180,31 @@ if (
                 cleanMobile($currentNumber3[$key] ?? '')
             ];
 
-            $rawRelation1 = trim((string)($currentRelation1[$key] ?? ''));
-            /* If a previous preview already prefixed the duplicate count,
-               keep only the actual relation text so the count is never
-               stacked again on the next Generate Preview. */
-            $baseRelation1 = preg_replace('/^\s*\d+\s+/u', '', $rawRelation1);
-            if ($baseRelation1 === null) {
-                $baseRelation1 = $rawRelation1;
+            /*
+             * Relation 1 may already contain the visible occurrence count,
+             * for example "3 main fs". Read that count instead of stripping
+             * it and resetting the person to 1 on every preview.
+             */
+            $rawRelation1 = (string)($currentRelation1[$key] ?? '');
+            $baseRelation1 = trim($rawRelation1);
+            $existingDuplicateCount = 1;
+
+            if (preg_match('/^\s*(\d+)(?:\s+(.*))?\s*$/u', $rawRelation1, $relationMatches)) {
+                $parsedCount = (int)$relationMatches[1];
+                if ($parsedCount >= 2) {
+                    // Keep the previous count as the baseline and store only
+                    // the relation text separately so it is rendered once.
+                    $existingDuplicateCount = max($existingDuplicateCount, $parsedCount);
+                    $baseRelation1 = trim((string)($relationMatches[2] ?? ''));
+                }
             }
 
             $contact = [
                 'name' => $personName,
                 'email' => '',
                 'mobiles' => array_slice(array_pad($mobiles, 3, ''), 0, 3),
-                'duplicate_count' => 1,
-                'relation1' => trim($baseRelation1),
+                'duplicate_count' => $existingDuplicateCount,
+                'relation1' => $baseRelation1,
                 'relation2' => trim((string)($currentRelation2[$key] ?? '')),
                 'main' => (($currentMain[$key] ?? '') === 'main') ? 'main' : '',
                 'person_id' => (int)($currentPersonIds[$key] ?? 0)
@@ -1192,11 +1230,17 @@ if (
                     $contact['mobiles']
                 );
 
-                /* Same person = one more occurrence.  This count is used
-                   for the Relation 1 prefix, while phone numbers are still
-                   de-duplicated independently. */
-                $merged[$idx]['duplicate_count'] =
-                    (int)($merged[$idx]['duplicate_count'] ?? 1) + 1;
+                /*
+                 * These rows are already present in the submitted grid; they
+                 * are not newly pasted entries. Preserve the highest count
+                 * already carried by either row instead of adding 1 on every
+                 * Generate Preview. Only the newly pasted-entry merge below
+                 * is allowed to increase the count.
+                 */
+                $merged[$idx]['duplicate_count'] = max(
+                    (int)($merged[$idx]['duplicate_count'] ?? 1),
+                    (int)($contact['duplicate_count'] ?? 1)
+                );
 
                 if (
                     trim((string)$merged[$idx]['relation1']) === '' &&
@@ -1250,14 +1294,42 @@ if (
 
                 $idx = $nameIndex[$norm];
 
-                $mergeMobileNumbers(
-                    $merged[$idx]['mobiles'],
-                    $pasted['mobiles'] ?? []
+                /*
+                 * Never overwrite a phone number already present in the grid.
+                 * A new, different number goes into the next empty slot:
+                 * Number 1 stays as-is, then Number 2, then Number 3.
+                 * If the pasted number is identical to an existing number,
+                 * leave the phone slots unchanged; the entry count below is
+                 * still increased because this is a new pasted entry.
+                 */
+                /* Keep each new entry's number, including an identical repeat.
+                   If Number 1 is occupied, fill Number 2; then Number 3.
+                   Never replace an occupied slot. */
+                $latestMobiles = (array)($pasted['entry_mobiles'] ?? $pasted['mobiles'] ?? []);
+                $targetMobiles = array_slice(
+                    array_pad((array)($merged[$idx]['mobiles'] ?? []), 3, ''),
+                    0,
+                    3
                 );
 
-                /* Same name = one more occurrence.  Do not use the phone
-                   count here: identical phone numbers still count as a
-                   repeated name, while the phone itself is not duplicated. */
+                foreach ($latestMobiles as $latestMobile) {
+                    $latestMobile = cleanMobile($latestMobile);
+                    if ($latestMobile === '') {
+                        continue;
+                    }
+
+                    for ($slot = 0; $slot < 3; $slot++) {
+                        if (trim((string)$targetMobiles[$slot]) === '') {
+                            $targetMobiles[$slot] = $latestMobile;
+                            break;
+                        }
+                    }
+                }
+
+                $merged[$idx]['mobiles'] = $targetMobiles;
+
+                /* Same name = one more occurrence. Do not compare phone
+                   numbers: an identical number on a new entry still counts. */
                 $merged[$idx]['duplicate_count'] =
                     (int)($merged[$idx]['duplicate_count'] ?? 1) +
                     (int)($pasted['duplicate_count'] ?? 1);
@@ -1298,6 +1370,13 @@ if (
         }
 
         $contacts = array_values($merged);
+
+        /*
+         * Clear the paste box after processing it. The grid now contains
+         * these entries, so another Generate Preview click without a fresh
+         * paste must not count the same pasted entries a second time.
+         */
+        $input = '';
 
         if (empty($contacts)) {
             $error = 'No persons are available in the grid or pasted data.';
@@ -2977,7 +3056,7 @@ if (
 
     if ($updated > 0) {
         $success = 'Group #' . $edit_grp_id . ' updated successfully. ' .
-                   $updated . ' people saved using the same Group ID Updated Updated.';
+                   $updated . ' people saved using the same Group ID.';
     }
 }
 
@@ -3685,7 +3764,7 @@ tr.main-row .order-number{
     ◉ &nbsp; Panel
 </a> -->
 
-<a href="datashowing.php" class="header-panel">🟢 &nbsp; DataShowing</a>
+<a href="datashowing.php" class="header-panel">🟢 &nbsp; ALL Update11</a>
 
 <div class="steps">
 

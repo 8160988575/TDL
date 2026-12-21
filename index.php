@@ -395,6 +395,19 @@ body{
     </div>
     <div class="arrow">›</div>
 </a>
+
+
+<a class="card gold" href="developer_list.php">
+    <div class="card-icon">⌕</div>
+    <div class="card-content">
+        <span class="card-number">14. Developer_List</span>
+        <h3>Developer List </h3>
+        <!-- <p>Open complete group information and manage the internal group details.</p> -->
+    </div>
+    <div class="arrow">›</div>
+</a>
+
+
 </section>
 
 <script>
