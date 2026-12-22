@@ -122,7 +122,7 @@ if ($submitted && !in_array($action, ['load_option','delete_option'], true)) {
         if ($data['remarks'] !== '') { $lines[] = ''; $lines[] = 'Details: ';$lines[] = $data['remarks']; }
         if ($data['map_url'] !== '') {
             $lines[] = '';
-            $lines[] = '📍 Google Maps:';
+            $lines[] = '📍 Location:';
             $lines[] = $data['map_url'];
         }
         $lines[] = '';

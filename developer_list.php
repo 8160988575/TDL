@@ -15,6 +15,9 @@ if (!$con) {
 }
 mysqli_set_charset($con, 'utf8mb4');
 
+// Add future status choices here; the same list drives validation and dropdowns.
+$developerStatuses = [ 'new' => 'New','open' => 'Open', 'close' => 'Close', 'hold' => 'Hold'];
+
 /* Create only this page's own tables. Existing tables are not changed. */
 $createAreas = "CREATE TABLE IF NOT EXISTS tdl_developer_areas (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -32,6 +35,7 @@ $createEntries = "CREATE TABLE IF NOT EXISTS tdl_developer_entries (
     notes TEXT NULL,
     group_id INT NULL DEFAULT NULL,
     grade CHAR(1) NOT NULL DEFAULT '',
+    status VARCHAR(40) NOT NULL DEFAULT 'new',
     sort_order INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -48,6 +52,7 @@ $columnResult = mysqli_query($con, 'SHOW COLUMNS FROM tdl_developer_entries');
 while ($column = mysqli_fetch_assoc($columnResult)) $entryColumns[$column['Field']] = true;
 if (!isset($entryColumns['group_id']) && !mysqli_query($con, 'ALTER TABLE tdl_developer_entries ADD COLUMN group_id INT NULL DEFAULT NULL AFTER notes')) die('Unable to add group field: ' . htmlspecialchars(mysqli_error($con), ENT_QUOTES, 'UTF-8'));
 if (!isset($entryColumns['grade']) && !mysqli_query($con, "ALTER TABLE tdl_developer_entries ADD COLUMN grade CHAR(1) NOT NULL DEFAULT '' AFTER group_id")) die('Unable to add grade field: ' . htmlspecialchars(mysqli_error($con), ENT_QUOTES, 'UTF-8'));
+if (!isset($entryColumns['status']) && !mysqli_query($con, "ALTER TABLE tdl_developer_entries ADD COLUMN status VARCHAR(40) NOT NULL DEFAULT 'new' AFTER grade")) die('Unable to add status field: ' . htmlspecialchars(mysqli_error($con), ENT_QUOTES, 'UTF-8'));
 
 function tdlResponse($data, $status = 200) {
     http_response_code($status);
@@ -105,7 +110,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if ($action === 'add_entry') {
         $areaId = (int)($_POST['area_id'] ?? 0);
         $name = tdlPostText('person_name'); $schemes = tdlPostText('schemes'); $notes = tdlPostText('notes');
-        $groupId = (int)($_POST['group_id'] ?? 0); $grade = strtoupper(tdlPostText('grade'));
+        $groupId = (int)($_POST['group_id'] ?? 0); $grade = strtoupper(tdlPostText('grade')); $status = strtolower(tdlPostText('status') ?: 'new');
+        if (!array_key_exists($status, $developerStatuses)) tdlResponse(['ok'=>false, 'error'=>'Select a valid status.'], 400);
         if (!in_array($grade, ['', 'A', 'B', 'C', 'D'], true)) tdlResponse(['ok'=>false, 'error'=>'Select a valid grade.'], 400);
         if ($groupId > 0) { $g = mysqli_prepare($con, 'SELECT grp_id FROM data WHERE grp_id=? LIMIT 1'); mysqli_stmt_bind_param($g, 'i', $groupId); mysqli_stmt_execute($g); $validGroup = mysqli_fetch_assoc(mysqli_stmt_get_result($g)); mysqli_stmt_close($g); if (!$validGroup) tdlResponse(['ok'=>false, 'error'=>'Selected group was not found.'], 404); }
         if ($areaId < 1 || $name === '') tdlResponse(['ok'=>false, 'error'=>'Enter the name.'], 400);
@@ -113,9 +119,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         mysqli_stmt_bind_param($check, 'i', $areaId); mysqli_stmt_execute($check);
         $exists = mysqli_fetch_assoc(mysqli_stmt_get_result($check)); mysqli_stmt_close($check);
         if (!$exists) tdlResponse(['ok'=>false, 'error'=>'Area not found.'], 404);
-        $stmt = mysqli_prepare($con, 'INSERT INTO tdl_developer_entries (area_id, person_name, schemes, notes, group_id, grade, sort_order) SELECT ?, ?, ?, ?, NULLIF(?,0), ?, COALESCE(MAX(sort_order), -1) + 1 FROM tdl_developer_entries WHERE area_id=?');
+        $stmt = mysqli_prepare($con, 'INSERT INTO tdl_developer_entries (area_id, person_name, schemes, notes, group_id, grade, status, sort_order) SELECT ?, ?, ?, ?, NULLIF(?,0), ?, ?, COALESCE(MAX(sort_order), -1) + 1 FROM tdl_developer_entries WHERE area_id=?');
         if (!$stmt) tdlResponse(['ok'=>false, 'error'=>mysqli_error($con)], 500);
-        mysqli_stmt_bind_param($stmt, 'isssisi', $areaId, $name, $schemes, $notes, $groupId, $grade, $areaId);
+        mysqli_stmt_bind_param($stmt, 'isssissi', $areaId, $name, $schemes, $notes, $groupId, $grade, $status, $areaId);
         $ok = mysqli_stmt_execute($stmt); $err = mysqli_stmt_error($stmt); mysqli_stmt_close($stmt);
         if (!$ok) tdlResponse(['ok'=>false, 'error'=>$err], 500);
         tdlResponse(['ok'=>true, 'message'=>'Entry added.']);
@@ -124,12 +130,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if ($action === 'update_entry') {
         $id = (int)($_POST['id'] ?? 0); $name = tdlPostText('person_name');
         $schemes = tdlPostText('schemes'); $notes = tdlPostText('notes');
-        $groupId = (int)($_POST['group_id'] ?? 0); $grade = strtoupper(tdlPostText('grade'));
+        $groupId = (int)($_POST['group_id'] ?? 0); $grade = strtoupper(tdlPostText('grade')); $status = strtolower(tdlPostText('status') ?: 'open');
+        if (!array_key_exists($status, $developerStatuses)) tdlResponse(['ok'=>false, 'error'=>'Select a valid status.'], 400);
         if (!in_array($grade, ['', 'A', 'B', 'C', 'D'], true)) tdlResponse(['ok'=>false, 'error'=>'Select a valid grade.'], 400);
         if ($groupId > 0) { $g = mysqli_prepare($con, 'SELECT grp_id FROM data WHERE grp_id=? LIMIT 1'); mysqli_stmt_bind_param($g, 'i', $groupId); mysqli_stmt_execute($g); $validGroup = mysqli_fetch_assoc(mysqli_stmt_get_result($g)); mysqli_stmt_close($g); if (!$validGroup) tdlResponse(['ok'=>false, 'error'=>'Selected group was not found.'], 404); }
         if ($id < 1 || $name === '') tdlResponse(['ok'=>false, 'error'=>'Name is required.'], 400);
-        $stmt = mysqli_prepare($con, 'UPDATE tdl_developer_entries SET person_name=?, schemes=?, notes=?, group_id=NULLIF(?,0), grade=? WHERE id=?');
-        mysqli_stmt_bind_param($stmt, 'sssisi', $name, $schemes, $notes, $groupId, $grade, $id);
+        $stmt = mysqli_prepare($con, 'UPDATE tdl_developer_entries SET person_name=?, schemes=?, notes=?, group_id=NULLIF(?,0), grade=?, status=? WHERE id=?');
+        mysqli_stmt_bind_param($stmt, 'sssissi', $name, $schemes, $notes, $groupId, $grade, $status, $id);
         $ok = mysqli_stmt_execute($stmt); $err = mysqli_stmt_error($stmt); mysqli_stmt_close($stmt);
         if (!$ok) tdlResponse(['ok'=>false, 'error'=>$err], 500);
         tdlResponse(['ok'=>true, 'message'=>'Entry updated.']);
@@ -178,7 +185,7 @@ while ($area = mysqli_fetch_assoc($areaResult)) {
 }
 
 if (!empty($areas)) {
-    $entryResult = mysqli_query($con, 'SELECT id, area_id, person_name, schemes, notes, group_id, grade FROM tdl_developer_entries ORDER BY area_id ASC, sort_order ASC, id ASC');
+    $entryResult = mysqli_query($con, 'SELECT id, area_id, person_name, schemes, notes, group_id, grade, status FROM tdl_developer_entries ORDER BY area_id ASC, sort_order ASC, id ASC');
     while ($entry = mysqli_fetch_assoc($entryResult)) {
         $aid = (int)$entry['area_id'];
         if (isset($areas[$aid])) $areas[$aid]['entries'][] = $entry;
@@ -230,15 +237,24 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
 .group-open-link{color:#2468b4;text-decoration:none;font-weight:600}.group-open-link:hover{text-decoration:underline;color:#174b89}
 .entry-table tr:last-child td{border-bottom:0}
 .entry-table th:first-child,.entry-table td:first-child{width:34px}
-.entry-table th:nth-child(2){width:15%}.entry-table th:nth-child(3){width:17%}.entry-table th:nth-child(4){width:20%}.entry-table th:nth-child(5){width:22%}.entry-table th:nth-child(6){width:55px}.entry-table th:last-child{width:100px}
+.entry-table th:nth-child(2){width:15%}.entry-table th:nth-child(3){width:17%}.entry-table th:nth-child(4){width:20%}.entry-table th:nth-child(5){width:22%}.entry-table th:nth-child(6){width:55px}.entry-table th:nth-last-child(2){width:75px}.entry-table th:last-child{width:100px}
 .entry-row{cursor:default}.entry-row.dragging,.area-card.dragging{opacity:.45}
 .entry-row.drag-over td{border-top:2px solid #5477ae}
-.add-entry{display:grid;grid-template-columns:1fr 1.15fr 1.4fr 1.1fr 75px auto;gap:7px;margin-top:12px;padding-top:12px;border-top:1px solid #edf0f5}
+.add-entry{display:grid;grid-template-columns:1fr 1.15fr 1.4fr 1.1fr 65px 85px 90px auto;gap:7px;margin-top:12px;padding-top:12px;border-top:1px solid #edf0f5}
 .add-entry input,.add-entry select{width:100%;font-size:12px;padding:9px}.add-entry input[type=hidden]{display:none}.add-entry select{border:1px solid #d8deea;border-radius:8px;background:#fff;color:#17243a}
 .empty{padding:13px 8px;color:#8994a5;font-size:13px}
 .note{color:#68758a;white-space:pre-wrap}
 .modal-backdrop{display:none;position:fixed;inset:0;background:#101b2dcc;z-index:50;align-items:center;justify-content:center;padding:16px}.modal-backdrop.open{display:flex}.edit-modal{background:#fff;width:min(560px,100%);border-radius:13px;padding:20px;box-shadow:0 18px 60px #0003}.edit-modal h2{margin:0 0 16px;color:#18375f;font-size:19px}.modal-fields{display:grid;grid-template-columns:1fr 1fr;gap:11px}.modal-fields label{font-size:12px;color:#617087;font-weight:700;display:flex;flex-direction:column;gap:5px}.modal-fields input,.modal-fields textarea,.modal-fields select{width:100%;font-size:13px}.modal-fields .wide{grid-column:1/-1}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.grade-chip{display:inline-block;background:#edf1f7;border-radius:6px;padding:3px 7px;font-weight:700;color:#18375f}.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#172d4b;color:white;padding:10px 16px;border-radius:8px;font-size:13px;box-shadow:0 5px 20px #0002;display:none;z-index:20}
-@media(max-width:700px){.page{padding:18px 10px 35px}.top{align-items:flex-start}h1{font-size:21px}.add-area{width:100%}.add-area input{flex:1;min-width:0}.entry-wrap{padding:8px}.entry-table th:nth-child(2){width:27%}.entry-table th:nth-child(3){width:30%}.entry-table th:last-child{width:75px}.entry-table td{padding:8px 5px;font-size:12px}.entry-table button{padding:6px 7px;font-size:11px}.add-entry{grid-template-columns:1fr 1fr}.add-entry input:nth-child(3){grid-column:1 / -1}.add-entry button{grid-column:1 / -1}.modal-fields{grid-template-columns:1fr}.area-head{padding:12px}.area-actions{gap:4px}}
+ .directory-toolbar{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px;background:#fff;border:1px solid #e1e6ef;border-radius:11px;box-shadow:0 3px 12px #1c31500a}
+.directory-search{flex:1;min-width:180px}
+.directory-filter{height:42px;min-width:125px;border:1px solid #d8deea;border-radius:9px;background:#fff;color:#29415f;padding:0 10px;font:inherit;font-size:12px}
+.status-chip{display:inline-block;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;text-transform:capitalize}.status-open{background:#e8f6ed;color:#217344}.status-close{background:#fcecec;color:#a83232}.status-hold{background:#fff4dc;color:#946313}.status-new{background:#e8f0fc;color:#1c4bb0}
+.directory-search input{width:100%;height:42px;border-radius:9px;font-size:13px;padding:0 13px}
+.directory-add{height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0 17px;border-radius:8px;background:#18375f;color:#fff;text-decoration:none;font-size:13px;font-weight:700;white-space:nowrap;transition:background .18s}
+.directory-add:hover{background:#244b7b}
+.area-card.search-hidden{display:none!important}
+.entry-row.search-hidden{display:none!important}
+@media(max-width:700px){.directory-toolbar{gap:7px;padding:8px;flex-wrap:wrap}.directory-search{flex-basis:100%}.directory-filter{flex:1;min-width:0;height:38px}.directory-add{padding:0 13px}.directory-search input{font-size:12px}.page{padding:18px 10px 35px}.top{align-items:flex-start}h1{font-size:21px}.add-area{width:100%}.add-area input{flex:1;min-width:0}.entry-wrap{padding:8px}.entry-table th:nth-child(2){width:27%}.entry-table th:nth-child(3){width:30%}.entry-table th:last-child{width:75px}.entry-table td{padding:8px 5px;font-size:12px}.entry-table button{padding:6px 7px;font-size:11px}.add-entry{grid-template-columns:1fr 1fr}.add-entry input:nth-child(3){grid-column:1 / -1}.add-entry button{grid-column:1 / -1}.modal-fields{grid-template-columns:1fr}.area-head{padding:12px}.area-actions{gap:4px}}
 </style>
 </head>
 <body>
@@ -250,8 +266,20 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
         </div>
         <form class="add-area" id="areaForm">
             <input type="text" id="newAreaName" placeholder="Add new area" maxlength="150" required>
-            <button class="primary" type="submit">+ Add Area</button>
+            <button class="primary" type="submit">+ Add Area</button> 
+           <button class="primary" type="button" onclick="window.location.href='index.php'">
+    All
+</button>
         </form>
+    </div>
+
+    <div class="directory-toolbar">
+        <div class="directory-search">
+            <input type="search" id="directorySearch" placeholder="Search developers, schemes, notes or groups..." autocomplete="off" aria-label="Search developer directory">
+        </div>
+        <select id="areaFilter" class="directory-filter" aria-label="Filter by area"><option value="">All Areas</option><?php foreach ($areas as $filterArea): ?><option value="<?= (int)$filterArea['id'] ?>"><?= tdlEscape($filterArea['area_name']) ?></option><?php endforeach; ?></select>
+        <select id="statusFilter" class="directory-filter" aria-label="Filter by status"><option value="">All Statuses</option><?php foreach ($developerStatuses as $statusKey => $statusLabel): ?><option value="<?= tdlEscape($statusKey) ?>"><?= tdlEscape($statusLabel) ?></option><?php endforeach; ?></select>
+        <a class="directory-add" href="index.php" title="Go to Add page">+ Add</a>
     </div>
 
     <div class="area-list" id="areaList">
@@ -267,16 +295,17 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
             </div>
             <div class="entry-wrap">
                 <table class="entry-table">
-                    <thead><tr><th></th><th>Name</th><th>Schemes</th><th>Notes</th><th>Group</th><th>Grade</th><th>Action</th></tr></thead>
+                    <thead><tr><th></th><th>Name</th><th>Schemes</th><th>Notes</th><th>Group</th><th>Grade</th><th>Status</th><th>Action</th></tr></thead>
                     <tbody class="entry-list" data-area-id="<?= (int)$area['id'] ?>">
                     <?php foreach ($area['entries'] as $entry): ?>
-                        <tr class="entry-row" draggable="true" data-entry-id="<?= (int)$entry['id'] ?>">
+                        <tr class="entry-row" draggable="true" data-entry-id="<?= (int)$entry['id'] ?>" data-status="<?= tdlEscape($entry['status'] ?? 'open') ?>">
                             <td><span class="drag entry-drag" title="Drag to reorder">⠿</span></td>
                             <td class="person-name"><?= tdlEscape($entry['person_name']) ?></td>
                             <td class="schemes"><?= tdlEscape($entry['schemes']) ?></td>
                             <td class="notes note"><?= tdlEscape($entry['notes']) ?></td>
                             <td class="group-label"><?php $gl=''; foreach ($developerGroups as $dg) { if ((int)$dg['id']===(int)($entry['group_id']??0)) { $gl=$dg['label']; break; } } ?><?php if (!empty($entry['group_id']) && $gl !== ''): ?><a class="group-open-link" href="datashowing11.php?open_group=<?= (int)$entry['group_id'] ?>#details-<?= (int)$entry['group_id'] ?>" target="_blank" rel="noopener noreferrer" title="Open this group in Data Showing"><?= tdlEscape($gl) ?></a><?php endif; ?></td>
                             <td class="grade"><span class="grade-chip"><?= tdlEscape($entry['grade'] ?? '') ?></span></td>
+                            <td class="status-cell"><span class="status-chip status-<?= tdlEscape($entry['status'] ?? 'open') ?>"><?= tdlEscape(ucfirst($entry['status'] ?? 'open')) ?></span></td>
                             <td><button type="button" class="light small edit-entry">Edit</button> <button type="button" class="danger small delete-entry">×</button></td>
                         </tr>
                     <?php endforeach; ?>
@@ -290,6 +319,7 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
                     <input class="group-search" list="developerGroupOptions" placeholder="Search/select group" autocomplete="off">
                     <input type="hidden" name="group_id" value="0">
                     <select name="grade" aria-label="Grade"><option value="">Grade</option><option>A</option><option>B</option><option>C</option><option>D</option></select>
+                    <select name="status" aria-label="Status"><?php foreach ($developerStatuses as $statusKey => $statusLabel): ?><option value="<?= tdlEscape($statusKey) ?>"<?= $statusKey === 'new' ? ' selected' : '' ?>><?= tdlEscape($statusLabel) ?></option><?php endforeach; ?></select>
                     <button class="primary" type="submit">+ Add</button>
                 </form>
             </div>
@@ -312,6 +342,7 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
             <label class="wide">Search / Select Group<input class="group-search" id="editGroupSearch" list="developerGroupOptions" autocomplete="off" placeholder="Type company or scheme name"></label>
             <input type="hidden" name="group_id" id="editGroupId" value="0">
             <label>Grade<select name="grade" id="editGrade"><option value="">No Grade</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
+            <label>Status<select name="status" id="editStatus"><?php foreach ($developerStatuses as $statusKey => $statusLabel): ?><option value="<?= tdlEscape($statusKey) ?>"><?= tdlEscape($statusLabel) ?></option><?php endforeach; ?></select></label>
         </div>
         <div class="modal-actions"><button type="button" class="light" id="cancelEdit">Cancel</button><button type="submit" class="primary">Save Changes</button></div>
     </form>
@@ -321,6 +352,33 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
 const toastBox = document.getElementById('toast');
 let toastTimer;
 function toast(message){toastBox.textContent=message;toastBox.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastBox.style.display='none',2300)}
+
+/* Search plus area/status filters. Keep the status options data-driven for easy future expansion. */
+const directorySearch=document.getElementById('directorySearch');
+const areaFilter=document.getElementById('areaFilter');
+const statusFilter=document.getElementById('statusFilter');
+function filterDirectory(){
+    const query=(directorySearch?.value || '').trim().toLocaleLowerCase();
+    const selectedArea=areaFilter?.value || '';
+    const selectedStatus=statusFilter?.value || '';
+    document.querySelectorAll('.area-card').forEach(card=>{
+        const areaMatches=!query || card.querySelector('.area-title')?.textContent.toLocaleLowerCase().includes(query);
+        const areaAllowed=!selectedArea || card.dataset.areaId===selectedArea;
+        let visibleEntries=0;
+        card.querySelectorAll('.entry-row').forEach(row=>{
+            const textMatches=!query || areaMatches || row.textContent.toLocaleLowerCase().includes(query);
+            const statusMatches=!selectedStatus || row.dataset.status===selectedStatus;
+            const show=areaAllowed && textMatches && statusMatches;
+            row.classList.toggle('search-hidden',!show);
+            if(show) visibleEntries++;
+        });
+        const hasEntries=card.querySelectorAll('.entry-row').length>0;
+        const showCard=areaAllowed && (visibleEntries>0 || !hasEntries && (!selectedStatus) && (!query || areaMatches));
+        card.classList.toggle('search-hidden',!showCard);
+    });
+}
+[directorySearch,areaFilter,statusFilter].forEach(el=>el?.addEventListener(el===directorySearch?'input':'change',filterDirectory));
+
 async function send(data){
     const body = new FormData();
     Object.keys(data).forEach(k=>body.append(k, data[k]));
@@ -338,7 +396,7 @@ function updateGroupCell(cell, groupId){
     if(!option) return;
     const link=document.createElement('a');
     link.className='group-open-link';
-    link.href='data_showing11.php?open_group='+encodeURIComponent(groupId)+'#details-'+encodeURIComponent(groupId);
+    link.href='datashowing11.php?open_group='+encodeURIComponent(groupId)+'#details-'+encodeURIComponent(groupId);
     link.target='_blank';
     link.rel='noopener noreferrer';
     link.title='Open this group in Data Showing';
@@ -384,6 +442,7 @@ document.addEventListener('click', async e=>{
             document.getElementById('editSchemes').value=row.querySelector('.schemes').textContent.trim();
             document.getElementById('editNotes').value=row.querySelector('.notes').textContent.trim();
             document.getElementById('editGrade').value=row.querySelector('.grade').textContent.trim();
+            document.getElementById('editStatus').value=row.dataset.status || 'open';
             const groupLabel=row.querySelector('.group-label').textContent.trim();
             document.getElementById('editGroupSearch').value=groupLabel;
             document.getElementById('editGroupId').value=groupLookup.get(groupLabel) || '0';
@@ -410,6 +469,8 @@ document.getElementById('editEntryForm').addEventListener('submit',async e=>{
             row.querySelector('.schemes').textContent=values.schemes.trim();
             row.querySelector('.notes').textContent=values.notes.trim();
             row.querySelector('.grade').innerHTML='<span class="grade-chip"></span>'; row.querySelector('.grade-chip').textContent=values.grade;
+            row.dataset.status=values.status;
+            row.querySelector('.status-cell').innerHTML='<span class="status-chip status-'+values.status+'"></span>'; row.querySelector('.status-cell .status-chip').textContent=values.status.charAt(0).toUpperCase()+values.status.slice(1);
             updateGroupCell(row.querySelector('.group-label'), values.group_id);
         }
         document.getElementById('editModal').classList.remove('open'); toast('Entry updated.');
