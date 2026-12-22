@@ -248,13 +248,29 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
  .directory-toolbar{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:10px;background:#fff;border:1px solid #e1e6ef;border-radius:11px;box-shadow:0 3px 12px #1c31500a}
 .directory-search{flex:1;min-width:180px}
 .directory-filter{height:42px;min-width:125px;border:1px solid #d8deea;border-radius:9px;background:#fff;color:#29415f;padding:0 10px;font:inherit;font-size:12px}
+/* AREA MULTI-SELECT CHECKBOX FILTER */
+.area-select-wrap{position:relative;min-width:170px}
+.area-select-button{width:100%;height:42px;padding:0 12px;border:1px solid #d8deea;border-radius:9px;background:#fff;color:#29415f;font-weight:700;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.area-select-button:hover,.area-select-wrap.open .area-select-button{border-color:#5679b4;box-shadow:0 0 0 3px #5679b41c}
+.area-select-arrow{font-size:15px;transition:transform .18s}
+.area-select-wrap.open .area-select-arrow{transform:rotate(180deg)}
+.area-select-menu{display:none;position:absolute;z-index:1000;top:calc(100% + 7px);left:0;width:100%;min-width:220px;background:#fff;border:1px solid #d8deea;border-radius:10px;box-shadow:0 12px 30px #17243a24;overflow:hidden}
+.area-select-wrap.open .area-select-menu{display:block}
+.area-select-menu-top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid #edf0f5;background:#f9fafc}
+.area-select-menu-top strong{font-size:12px;color:#18375f}
+.area-select-menu-top button{padding:3px 5px;background:transparent;color:#2468b4;font-size:11px}
+.area-select-options{max-height:240px;overflow-y:auto;padding:6px}
+.area-option{display:flex;align-items:center;gap:9px;padding:8px;border-radius:7px;cursor:pointer;font-size:12px;color:#29415f;font-weight:600}
+.area-option:hover{background:#f3f6fa}
+.area-option input{width:16px;height:16px;margin:0;accent-color:#18375f}
+
 .status-chip{display:inline-block;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;text-transform:capitalize}.status-open{background:#e8f6ed;color:#217344}.status-close{background:#fcecec;color:#a83232}.status-hold{background:#fff4dc;color:#946313}.status-new{background:#e8f0fc;color:#1c4bb0}
 .directory-search input{width:100%;height:42px;border-radius:9px;font-size:13px;padding:0 13px}
 .directory-add{height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0 17px;border-radius:8px;background:#18375f;color:#fff;text-decoration:none;font-size:13px;font-weight:700;white-space:nowrap;transition:background .18s}
 .directory-add:hover{background:#244b7b}
 .area-card.search-hidden{display:none!important}
 .entry-row.search-hidden{display:none!important}
-@media(max-width:700px){.directory-toolbar{gap:7px;padding:8px;flex-wrap:wrap}.directory-search{flex-basis:100%}.directory-filter{flex:1;min-width:0;height:38px}.directory-add{padding:0 13px}.directory-search input{font-size:12px}.page{padding:18px 10px 35px}.top{align-items:flex-start}h1{font-size:21px}.add-area{width:100%}.add-area input{flex:1;min-width:0}.entry-wrap{padding:8px}.entry-table th:nth-child(2){width:27%}.entry-table th:nth-child(3){width:30%}.entry-table th:last-child{width:75px}.entry-table td{padding:8px 5px;font-size:12px}.entry-table button{padding:6px 7px;font-size:11px}.add-entry{grid-template-columns:1fr 1fr}.add-entry input:nth-child(3){grid-column:1 / -1}.add-entry button{grid-column:1 / -1}.modal-fields{grid-template-columns:1fr}.area-head{padding:12px}.area-actions{gap:4px}}
+@media(max-width:700px){.directory-toolbar{gap:7px;padding:8px;flex-wrap:wrap}.area-select-wrap{flex:1;min-width:135px}.directory-search{flex-basis:100%}.directory-filter{flex:1;min-width:0;height:38px}.directory-add{padding:0 13px}.directory-search input{font-size:12px}.page{padding:18px 10px 35px}.top{align-items:flex-start}h1{font-size:21px}.add-area{width:100%}.add-area input{flex:1;min-width:0}.entry-wrap{padding:8px}.entry-table th:nth-child(2){width:27%}.entry-table th:nth-child(3){width:30%}.entry-table th:last-child{width:75px}.entry-table td{padding:8px 5px;font-size:12px}.entry-table button{padding:6px 7px;font-size:11px}.add-entry{grid-template-columns:1fr 1fr}.add-entry input:nth-child(3){grid-column:1 / -1}.add-entry button{grid-column:1 / -1}.modal-fields{grid-template-columns:1fr}.area-head{padding:12px}.area-actions{gap:4px}}
 </style>
 </head>
 <body>
@@ -277,7 +293,25 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
         <div class="directory-search">
             <input type="search" id="directorySearch" placeholder="Search developers, schemes, notes or groups..." autocomplete="off" aria-label="Search developer directory">
         </div>
-        <select id="areaFilter" class="directory-filter" aria-label="Filter by area"><option value="">All Areas</option><?php foreach ($areas as $filterArea): ?><option value="<?= (int)$filterArea['id'] ?>"><?= tdlEscape($filterArea['area_name']) ?></option><?php endforeach; ?></select>
+        <div class="area-select-wrap" id="areaSelectWrap">
+            <button type="button" class="area-select-button" id="areaSelectButton" aria-expanded="false" aria-controls="areaSelectMenu">
+                <span>📍 Select Area</span><span class="area-select-arrow">▾</span>
+            </button>
+            <div class="area-select-menu" id="areaSelectMenu">
+                <div class="area-select-menu-top">
+                    <strong>Select Areas</strong>
+                    <button type="button" id="clearAreaFilter">All Areas</button>
+                </div>
+                <div class="area-select-options">
+                    <?php foreach ($areas as $filterArea): ?>
+                        <label class="area-option">
+                            <input type="checkbox" name="area_filter[]" value="<?= (int)$filterArea['id'] ?>">
+                            <span><?= tdlEscape($filterArea['area_name']) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
         <select id="statusFilter" class="directory-filter" aria-label="Filter by status"><option value="">All Statuses</option><?php foreach ($developerStatuses as $statusKey => $statusLabel): ?><option value="<?= tdlEscape($statusKey) ?>"><?= tdlEscape($statusLabel) ?></option><?php endforeach; ?></select>
         <a class="directory-add" href="index.php" title="Go to Add page">+ Add</a>
     </div>
@@ -303,7 +337,7 @@ button{font:inherit;border:0;border-radius:8px;padding:10px 14px;cursor:pointer;
                             <td class="person-name"><?= tdlEscape($entry['person_name']) ?></td>
                             <td class="schemes"><?= tdlEscape($entry['schemes']) ?></td>
                             <td class="notes note"><?= tdlEscape($entry['notes']) ?></td>
-                            <td class="group-label"><?php $gl=''; foreach ($developerGroups as $dg) { if ((int)$dg['id']===(int)($entry['group_id']??0)) { $gl=$dg['label']; break; } } ?><?php if (!empty($entry['group_id']) && $gl !== ''): ?><a class="group-open-link" href="datashowing11.php?open_group=<?= (int)$entry['group_id'] ?>#details-<?= (int)$entry['group_id'] ?>" target="_blank" rel="noopener noreferrer" title="Open this group in Data Showing"><?= tdlEscape($gl) ?></a><?php endif; ?></td>
+                            <td class="group-label"><?php $gl=''; foreach ($developerGroups as $dg) { if ((int)$dg['id']===(int)($entry['group_id']??0)) { $gl=$dg['label']; break; } } ?><?php if (!empty($entry['group_id']) && $gl !== ''): ?><a class="group-open-link" href="datafordeveloperlist.php?open_group=<?= (int)$entry['group_id'] ?>#details-<?= (int)$entry['group_id'] ?>" target="_blank" rel="noopener noreferrer" title="Open this group in Data Showing"><?= tdlEscape($gl) ?></a><?php endif; ?></td>
                             <td class="grade"><span class="grade-chip"><?= tdlEscape($entry['grade'] ?? '') ?></span></td>
                             <td class="status-cell"><span class="status-chip status-<?= tdlEscape($entry['status'] ?? 'open') ?>"><?= tdlEscape(ucfirst($entry['status'] ?? 'open')) ?></span></td>
                             <td><button type="button" class="light small edit-entry">Edit</button> <button type="button" class="danger small delete-entry">×</button></td>
@@ -355,15 +389,50 @@ function toast(message){toastBox.textContent=message;toastBox.style.display='blo
 
 /* Search plus area/status filters. Keep the status options data-driven for easy future expansion. */
 const directorySearch=document.getElementById('directorySearch');
-const areaFilter=document.getElementById('areaFilter');
 const statusFilter=document.getElementById('statusFilter');
+const areaSelectWrap=document.getElementById('areaSelectWrap');
+const areaSelectButton=document.getElementById('areaSelectButton');
+const areaSelectMenu=document.getElementById('areaSelectMenu');
+const areaChecks=[...document.querySelectorAll('#areaSelectMenu input[name="area_filter[]"]')];
+
+function getSelectedAreas(){
+    return areaChecks.filter(check=>check.checked).map(check=>check.value);
+}
+function updateAreaFilterButton(){
+    const count=getSelectedAreas().length;
+    areaSelectButton.querySelector('span:first-child').textContent=
+        count ? count+' Area'+(count===1?'':'s')+' Selected' : '📍 Select Area';
+    areaSelectButton.setAttribute('aria-expanded',areaSelectWrap.classList.contains('open')?'true':'false');
+}
+areaSelectButton.addEventListener('click',e=>{
+    e.stopPropagation();
+    areaSelectWrap.classList.toggle('open');
+    updateAreaFilterButton();
+});
+areaSelectMenu.addEventListener('click',e=>e.stopPropagation());
+document.addEventListener('click',e=>{
+    if(!areaSelectWrap.contains(e.target)){
+        areaSelectWrap.classList.remove('open');
+        updateAreaFilterButton();
+    }
+});
+document.getElementById('clearAreaFilter').addEventListener('click',()=>{
+    areaChecks.forEach(check=>check.checked=false);
+    updateAreaFilterButton();
+    filterDirectory();
+});
+areaChecks.forEach(check=>check.addEventListener('change',()=>{
+    updateAreaFilterButton();
+    filterDirectory();
+}));
+
 function filterDirectory(){
     const query=(directorySearch?.value || '').trim().toLocaleLowerCase();
-    const selectedArea=areaFilter?.value || '';
+    const selectedAreas=getSelectedAreas();
     const selectedStatus=statusFilter?.value || '';
     document.querySelectorAll('.area-card').forEach(card=>{
         const areaMatches=!query || card.querySelector('.area-title')?.textContent.toLocaleLowerCase().includes(query);
-        const areaAllowed=!selectedArea || card.dataset.areaId===selectedArea;
+        const areaAllowed=selectedAreas.length===0 || selectedAreas.includes(card.dataset.areaId);
         let visibleEntries=0;
         card.querySelectorAll('.entry-row').forEach(row=>{
             const textMatches=!query || areaMatches || row.textContent.toLocaleLowerCase().includes(query);
@@ -377,7 +446,7 @@ function filterDirectory(){
         card.classList.toggle('search-hidden',!showCard);
     });
 }
-[directorySearch,areaFilter,statusFilter].forEach(el=>el?.addEventListener(el===directorySearch?'input':'change',filterDirectory));
+[directorySearch,statusFilter].forEach(el=>el?.addEventListener(el===directorySearch?'input':'change',filterDirectory));
 
 async function send(data){
     const body = new FormData();
@@ -396,7 +465,7 @@ function updateGroupCell(cell, groupId){
     if(!option) return;
     const link=document.createElement('a');
     link.className='group-open-link';
-    link.href='datashowing11.php?open_group='+encodeURIComponent(groupId)+'#details-'+encodeURIComponent(groupId);
+    link.href='datafordeveloperlist.php?open_group='+encodeURIComponent(groupId)+'#details-'+encodeURIComponent(groupId);
     link.target='_blank';
     link.rel='noopener noreferrer';
     link.title='Open this group in Data Showing';
